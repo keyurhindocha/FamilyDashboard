@@ -54,6 +54,37 @@ The board says "bins out tonight" from 5pm the evening before, and shows them on
 
 No setup. Uses the free Jolpica F1 API. Turn it off with `MODULES.f1: false`.
 
+## Chores
+
+A tap-to-tick chore chart. Each chore on each day belongs to one person. The board shows everyone's progress for today (with 🥇🥈 for the kids' weekly points). Tap it to open the chores screen, tap your name, then tap your **3 secret emoji** to unlock your column for a minute and tick your chores.
+
+- You can only tick **your own** chores, and only **today's**. The server checks both, not just the board.
+- Five wrong emoji in a row locks that person out for a minute.
+- 1 point per chore, counted Monday to Sunday. The leaderboard shows the kids.
+- **Parents' page:** your board link with `&page=chores` on the end shows everyone's emoji password, this week's chart with ✅/❌, and a log of who ticked what.
+
+Set the chart in **`apps-script/Private.gs`** (git-ignored, so names and passwords never go to GitHub), then `clasp push`:
+
+```js
+CHORES = {
+  people: [
+    { id: 'kida', name: 'Kid A', color: '#C0392B', tint: '#F6D8D3', kid: true,  password: '🐶🍕🌈' },
+    { id: 'kidb', name: 'Kid B', color: '#2B2733', tint: '#DCD8E2', kid: true,  password: '🚀🐸⚽' },
+    { id: 'mum',  name: 'Mum',   color: '#7B4BA8', tint: '#E9DDF3', kid: false, password: '🍩🦁🐱' }
+  ],
+  weekly: [   // who does it on each day; leave a day out for nobody
+    { id: 'table', title: 'Set dinner table', days: { mon: 'kida', tue: 'kidb', wed: 'kida', thu: 'kidb', fri: 'kida' } },
+    { id: 'shower', title: 'Shower', days: { mon: 'kida', wed: { alternate: ['kida', 'kidb'], from: '2026-12-02' } } }
+  ],
+  monthly: [  // every day; the owner swaps each month
+    { id: 'vacuum', title: 'Vacuum after dinner', start: '2026-12', rotate: ['kidb', 'kida'] }
+  ],
+  binNight: { id: 'garbage', title: 'Garbage, recycling & compost', who: 'mum' }   // evening before pickup
+};
+```
+
+Passwords are 3 of these, in order: 🐶 🐱 🦁 🐸 🍕 🍩 ⚽ 🚀 🌈. Ticks are kept for 9 days (`CHORE_TICKS`) and the log for the last 80 actions (`CHORE_LOG`).
+
 ## Countdowns ("Looking forward to")
 
 Things the kids are excited about, such as the next vacation or a sleepover, shown as up to three tiles counting down the **sleeps**. On the day it says "Today!", and night mode says "One more sleep until …!" the night before. Past countdowns drop off the board by themselves.

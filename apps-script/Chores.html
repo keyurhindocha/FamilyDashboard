@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:wght@400;500;600&display=swap">
+<style>
+  :root { --bg: #1C1A2E; --panel: #24213A; --line: #4A4466; --text: #F3E9D2; --muted: #A9A2C6; --gold: #C9B37E; --parch: #F1E6CC; --ink: #2A2118; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'EB Garamond', Georgia, serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-family: Cinzel, Georgia, serif; font-weight: 700; font-size: 24px; letter-spacing: .04em; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 8px; font-size: 17px; }
+  .label { font-family: Cinzel, serif; letter-spacing: .22em; color: var(--gold); font-size: 12px; margin: 28px 0 10px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; }
+  .card { flex: 1 1 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .card .n { font-family: Cinzel, serif; font-size: 18px; }
+  .card .pw { font-size: 34px; letter-spacing: 6px; margin: 6px 0 2px; }
+  .card .s { color: var(--muted); font-size: 15px; }
+  .dot { display: inline-block; width: 11px; height: 11px; border-radius: 999px; margin-right: 6px; }
+  .wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 14px; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; background: var(--parch); color: var(--ink); font-size: 15px; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid #D8C9A6; text-align: left; vertical-align: top; }
+  th { font-family: Cinzel, serif; font-size: 12px; letter-spacing: .12em; background: #E6D7B3; }
+  th.today, td.today { background: #FFF6DC; }
+  td .c { display: block; white-space: nowrap; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 16px; }
+  li .t { color: var(--muted); display: inline-block; min-width: 130px; }
+  .empty { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chores · parents</h1>
+  <p class="sub">Secret emoji passwords, this week's chart and who ticked what. Keep this page to yourselves.</p>
+  <div id="out"><p class="empty">Loading…</p></div>
+</main>
+<script>
+var KEY = '<?= boardKey ?>';
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function day(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString('en-CA', { weekday: 'short', day: 'numeric' }); }
+function when(ms) { return new Date(ms).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }); }
+
+function draw(d) {
+  if (!d.setUp) { document.getElementById('out').innerHTML = '<p class="empty">Chores aren\'t set up yet (CHORES in Private.gs).</p>'; return; }
+  var people = {}; d.people.forEach(function (p) { people[p.id] = p; });
+  var name = function (id) { var p = people[id]; return p ? '<span class="dot" style="background:' + p.color + '"></span>' + esc(p.name) : esc(id); };
+
+  var cards = d.people.map(function (p) {
+    var w = d.week[p.id] || { done: 0, assigned: 0 };
+    return '<div class="card"><div class="n">' + name(p.id) + '</div><div class="pw">' + esc(p.password) + '</div>' +
+      '<div class="s">' + w.done + ' of ' + w.assigned + ' done so far this week</div></div>';
+  }).join('');
+
+  var titles = [], seen = {};
+  d.days.forEach(function (x) { x.chores.forEach(function (c) { if (!seen[c.id]) { seen[c.id] = 1; titles.push({ id: c.id, title: c.title }); } }); });
+  var head = '<tr><th>Chore</th>' + d.days.map(function (x) { return '<th class="' + (x.date === d.today ? 'today' : '') + '">' + esc(day(x.date)) + '</th>'; }).join('') + '</tr>';
+  var rows = titles.map(function (t) {
+    return '<tr><td>' + esc(t.title) + '</td>' + d.days.map(function (x) {
+      var c = x.chores.filter(function (c) { return c.id === t.id; })[0];
+      var cls = x.date === d.today ? 'today' : '';
+      if (!c) return '<td class="' + cls + '"></td>';
+      var mark = c.done ? ' ✅' : (x.date < d.today ? ' ❌' : '');
+      return '<td class="' + cls + '"><span class="c">' + name(c.who) + mark + '</span></td>';
+    }).join('') + '</tr>';
+  }).join('');
+
+  var log = d.log.length ? '<ul>' + d.log.map(function (l) {
+    return '<li><span class="t">' + esc(when(l.at)) + '</span>' + name(l.who) + ' ' + esc(l.act) + (l.chore ? ' · ' + esc(l.chore) : '') + '</li>';
+  }).join('') + '</ul>' : '<p class="empty">No ticks yet.</p>';
+
+  document.getElementById('out').innerHTML =
+    '<div class="label">SECRET EMOJI</div><div class="cards">' + cards + '</div>' +
+    '<div class="label">THIS WEEK</div><div class="wrap"><table>' + head + rows + '</table></div>' +
+    '<div class="label">RECENT ACTIVITY</div>' + log;
+}
+google.script.run.withSuccessHandler(draw)
+  .withFailureHandler(function (e) { document.getElementById('out').innerHTML = '<p class="empty">' + esc(e && e.message || e) + '</p>'; })
+  .getChoresAdmin(KEY);
+</script>
+</body>
+</html>

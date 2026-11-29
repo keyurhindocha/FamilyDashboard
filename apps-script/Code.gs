@@ -17,7 +17,10 @@ function doGet(e) {
   // Data-only mode, for the board page when it's hosted outside Google (board.html).
   if (e && e.parameter && e.parameter.api) {
     var out;
-    try { out = getBoardData(e.parameter.k); } catch (err) { out = { error: String(err && err.message || err) }; }
+    try {
+      // Chore ticks come in as GET too (act=check|tick|untick), the same request the board already uses.
+      out = e.parameter.act ? choreAction(e.parameter.k, e.parameter) : getBoardData(e.parameter.k);
+    } catch (err) { out = { error: String(err && err.message || err) }; }
     return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
   }
   if (!key || !e || !e.parameter || e.parameter.k !== key) {
@@ -29,6 +32,14 @@ function doGet(e) {
     c.boardKey = key;
     return c.evaluate()
       .setTitle('Countdowns · Family board')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
+  // The parents' chores page: <board link>&page=chores
+  if (e.parameter.page === 'chores') {
+    var ch = HtmlService.createTemplateFromFile('Chores');
+    ch.boardKey = key;
+    return ch.evaluate()
+      .setTitle('Chores · Family board')
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
   var t = HtmlService.createTemplateFromFile('Index');
@@ -55,6 +66,7 @@ function getBoardData(key) {
   section_(out, 'notices', function () { return on('notices') ? cached_('notices', 300, getNotices_) : []; });
   section_(out, 'dinners', function () { return on('dinners') ? cached_('dinners', 600, getDinners_) : {}; });
   section_(out, 'birthdays', function () { return on('birthdays') ? cached_('bdays', 3600, getBirthdays_) : []; });
+  section_(out, 'chores', function () { return on('chores') && CHORES ? choresPayload_(now) : null; });
   section_(out, 'countdowns', function () { return on('countdowns') ? upcomingCountdowns_(fmt_(now, 'yyyy-MM-dd')) : []; });
   section_(out, 'dinnerIdea', function () { return on('dinners') && CONFIG.MEAL_SUGGEST ? cached_('dinnerIdea', 21600, getDinnerIdea_) : null; });
   // Who appears in the legend: only people whose calendar is actually on the board.
@@ -422,11 +434,11 @@ function nextRace_(races, nowMs) {
  */
 function getGas_() {
   var type = CONFIG.GAS_TYPE || 'Regular';
-  var url = 'https://gaswizard.ca/gas-prices/' + encodeURIComponent(CONFIG.GAS_CITY || 'mississauga') + '/' +
-    (type === 'Regular' ? '' : '?gastype=premium-diesel');
+  // The city page's "latest prediction" panel has Regular, Premium and Diesel.
+  var url = 'https://gaswizard.ca/gas-prices/' + encodeURIComponent(CONFIG.GAS_CITY || 'mississauga') + '/';
   var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0 (family dashboard)' } });
   if (res.getResponseCode() >= 300) throw new Error('Gas Wizard HTTP ' + res.getResponseCode());
-  var days = parseGasWizard_(res.getContentText(), type);
+  var days = parseGasWizard_(res.getContentText(), type, fmt_(new Date(), 'yyyy-MM-dd'));
   if (!days.length) throw new Error('Gas Wizard: no ' + type + ' prices found on the page');
   var today = fmt_(new Date(), 'yyyy-MM-dd'), tomorrow = fmt_(new Date(Date.now() + 864e5), 'yyyy-MM-dd');
   var byDate = {};
@@ -435,8 +447,57 @@ function getGas_() {
   return { city: CONFIG.GAS_LABEL || 'Mississauga', type: type, today: now, tomorrow: byDate[tomorrow] || null };
 }
 
-/** Pure: [{date: 'yyyy-mm-dd', price: 147.9, change: -4}] newest first, for one fuel type, from a Gas Wizard city page. */
-function parseGasWizard_(html, type) {
+/**
+ * Pure: [{date: 'yyyy-mm-dd', price: 147.9, change: -4}] newest first, for one fuel type, from a Gas Wizard city page.
+ * Reads the "latest prediction" panel (layout since Nov 2026), falling back to the older day-by-day list.
+ */
+function parseGasWizard_(html, type, todayStr) {
+  var hero = parseGasHero_(html, type, todayStr);
+  if (hero.length) return hero;
+  return parseGasList_(html, type);
+}
+
+/** Pure: "November 30" -> the yyyy-mm-dd closest to todayStr (the page leaves the year out). */
+function gasDate_(monthDay, todayStr) {
+  var y = Number(todayStr.slice(0, 4)), best = null;
+  [y - 1, y, y + 1].forEach(function (yy) {
+    var d = new Date(monthDay + ' ' + yy + ' 12:00');
+    if (isNaN(d.getTime())) return;
+    var iso = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    if (!best || Math.abs(daysBetween_(todayStr, iso)) < Math.abs(daysBetween_(todayStr, best))) best = iso;
+  });
+  return best;
+}
+function gasNumber_(text, dir) {
+  var m = String(text || '').replace('\u2212', '-').match(/([+-]?\d+(?:\.\d+)?)/);
+  var n = m ? Math.abs(Number(m[1])) : 0;
+  return dir === 'down' ? -n : dir === 'up' ? n : 0;
+}
+function parseGasHero_(html, type, todayStr) {
+  var i = html.indexOf('class="gw-hero"');
+  if (i === -1) return [];
+  var chunk = html.slice(i, i + 4000);
+  var dm = chunk.match(/class="gw-cityline">[^<]*?([A-Z][a-z]+ \d{1,2})\s*</);
+  if (!dm) return [];
+  var date = gasDate_(dm[1], todayStr), price, change;
+  if (type === 'Regular') {
+    var pm = chunk.match(/class="gw-main">\s*([\d.]+)/);
+    if (!pm) return [];
+    var bm = chunk.match(/class="gw-badge gw-(up|down|flat)">([^<]*)</);
+    price = Number(pm[1]); change = bm ? gasNumber_(bm[2], bm[1]) : 0;
+  } else {
+    var re = new RegExp('gw-stat-label">' + type + '</span>\\s*<span class="gw-stat-value">([\\d.]+)[^<]*</span>\\s*<span class="gw-stat-diff d-(up|down|nc)">([^<]*)<');
+    var sm = chunk.match(re);
+    if (!sm) return [];
+    price = Number(sm[1]); change = gasNumber_(sm[3], sm[2]);
+  }
+  var prev = Utilities.formatDate(new Date(parseDate_(date).getTime() - 864e5), 'UTC', 'yyyy-MM-dd');
+  return [{ date: date, price: price, change: change },
+          { date: prev, price: Math.round((price - change) * 10) / 10, change: 0 }];
+}
+
+/** Pure: the older layout, a <ul class="single-city-prices"> list of days. */
+function parseGasList_(html, type) {
   var i = html.indexOf('<ul class="single-city-prices');
   if (i === -1) return [];
   var block = html.slice(i, html.indexOf('</ul>', i));
@@ -597,6 +658,176 @@ function todoistTasks_(projectName, propKey) {
   }
   return get('/tasks?project_id=' + encodeURIComponent(pid) + '&limit=50')
     .sort(function (x, y) { return (x.child_order || x.order || 0) - (y.child_order || y.order || 0); });
+}
+
+// ---------------------------------------------------------------- chores
+// A weekly chore chart (CHORES, set in Private.gs). Each chore on each day belongs to one
+// person; they tick it on the board after entering their 3-emoji password.
+// Ticks:   script property CHORE_TICKS = {'2026-11-30': {dishrack: {by: 'kida', at: ms}}}, last 9 days
+// History: script property CHORE_LOG   = [{at, who, chore, date, act}], last 80 entries
+
+// The emoji on the password keypad. Passwords are 3 of these, in order. iOS 10-safe emoji only.
+var CHORE_KEYPAD = ['🐶', '🐱', '🦁', '🐸', '🍕', '🍩', '⚽', '🚀', '🌈'];
+var DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+function chorePerson_(id) {
+  return (CHORES.people || []).filter(function (p) { return p.id === id; })[0] || null;
+}
+
+/** Pure: days between two yyyy-mm-dd dates. */
+function daysBetween_(a, b) { return Math.round((parseDate_(b).getTime() - parseDate_(a).getTime()) / 864e5); }
+
+/** Pure: who has a chore on a date. A day's value is a person id, or {alternate: [a, b], from: 'yyyy-mm-dd'}. */
+function whoOn_(value, dateStr) {
+  if (!value) return null;
+  if (typeof value === 'string') return value;
+  if (value.alternate) {
+    var weeks = Math.floor(daysBetween_(value.from, dateStr) / 7);
+    return value.alternate[((weeks % value.alternate.length) + value.alternate.length) % value.alternate.length];
+  }
+  return null;
+}
+
+/** Pure: [{id, title, who}] for one date. binNight = the bins go out tonight (collection tomorrow). */
+function choresFor_(chart, dateStr, binNight) {
+  var out = [];
+  var day = DAY_KEYS[isoDayOf_(dateStr) - 1];
+  (chart.weekly || []).forEach(function (c) {
+    var who = whoOn_(c.days && c.days[day], dateStr);
+    if (who) out.push({ id: c.id, title: c.title, who: who });
+  });
+  var month = dateStr.slice(0, 7);
+  (chart.monthly || []).forEach(function (c) {
+    if (month < c.start) return;
+    var p = c.start.split('-'), q = month.split('-');
+    var n = (Number(q[0]) - Number(p[0])) * 12 + (Number(q[1]) - Number(p[1]));
+    out.push({ id: c.id, title: c.title, who: c.rotate[n % c.rotate.length] });
+  });
+  if (chart.binNight && binNight) out.push({ id: chart.binNight.id, title: chart.binNight.title, who: chart.binNight.who });
+  return out;
+}
+function isoDayOf_(dateStr) { var d = parseDate_(dateStr).getUTCDay(); return d === 0 ? 7 : d; }
+
+function choresOn_(dateStr) {
+  var next = Utilities.formatDate(new Date(parseDate_(dateStr).getTime() + 864e5), 'UTC', 'yyyy-MM-dd');
+  return choresFor_(CHORES, dateStr, !!binsFor_(next));
+}
+
+function readTicks_() { try { return JSON.parse(prop_('CHORE_TICKS') || '{}'); } catch (e) { return {}; } }
+
+/** Pure: Monday of the week that dateStr is in. */
+function mondayOf_(dateStr) {
+  return Utilities.formatDate(new Date(parseDate_(dateStr).getTime() - (isoDayOf_(dateStr) - 1) * 864e5), 'UTC', 'yyyy-MM-dd');
+}
+
+/** Pure: per person {done, assigned} from Monday up to and including today. */
+function weekScores_(assignmentsByDate, ticks) {
+  var score = {};
+  Object.keys(assignmentsByDate).forEach(function (d) {
+    assignmentsByDate[d].forEach(function (c) {
+      var s = score[c.who] || (score[c.who] = { done: 0, assigned: 0 });
+      s.assigned++;
+      if (ticks[d] && ticks[d][c.id] && ticks[d][c.id].by === c.who) s.done++;
+    });
+  });
+  return score;
+}
+
+/** What the board needs: today's chores with ticks, people (no passwords), this week's scores. */
+function choresPayload_(now) {
+  var today = fmt_(now, 'yyyy-MM-dd'), ticks = readTicks_(), dayTicks = ticks[today] || {};
+  var items = choresOn_(today).map(function (c) {
+    var t = dayTicks[c.id];
+    return { id: c.id, title: c.title, who: c.who, done: !!(t && t.by === c.who) };
+  });
+  var monday = mondayOf_(today), byDate = {};
+  for (var d = monday; d <= today; d = Utilities.formatDate(new Date(parseDate_(d).getTime() + 864e5), 'UTC', 'yyyy-MM-dd')) {
+    byDate[d] = choresOn_(d);
+  }
+  return {
+    today: today,
+    people: (CHORES.people || []).map(function (p) { return { id: p.id, name: p.name, color: p.color, tint: p.tint, kid: !!p.kid }; }),
+    items: items,
+    week: weekScores_(byDate, ticks),
+    keypad: CHORE_KEYPAD
+  };
+}
+
+/** Pure: does a typed keypad sequence ("026") match a person's emoji password ("🐶🦁⚽")? */
+function passwordMatches_(person, typed) {
+  if (!person || !person.password || !/^[0-8]{3}$/.test(String(typed || ''))) return false;
+  var want = '';
+  String(typed).split('').forEach(function (i) { want += CHORE_KEYPAD[Number(i)]; });
+  return want === person.password;
+}
+
+/**
+ * act=check: is the password right?  act=tick / untick: tick a chore.
+ * Only the person a chore is assigned to, with their password, can tick it, and only for today.
+ * Five wrong passwords lock that person out for a minute.
+ */
+function choreAction(key, p) {
+  if (key !== prop_('BOARD_KEY')) throw new Error('Not allowed');
+  if (!CHORES) throw new Error('Chores are not set up');
+  var person = chorePerson_(p.who);
+  if (!person) throw new Error('Unknown person');
+  var cache = CacheService.getScriptCache(), failKey = 'chorefail_' + person.id;
+  var fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) return { ok: false, locked: true, message: 'Too many tries. Wait a minute.' };
+  if (!passwordMatches_(person, p.pw)) {
+    cache.put(failKey, String(fails + 1), 60);
+    logChore_(person.id, p.chore || '', 'wrong password');
+    return { ok: false, wrong: true, message: 'Not quite. Try again.' };
+  }
+  cache.remove(failKey);
+  if (p.act === 'check') return { ok: true };
+
+  var now = new Date(), today = fmt_(now, 'yyyy-MM-dd');
+  var chore = choresOn_(today).filter(function (c) { return c.id === p.chore; })[0];
+  if (!chore) return { ok: false, message: 'That chore isn\'t on today.' };
+  if (chore.who !== person.id) return { ok: false, message: 'That one is ' + (chorePerson_(chore.who) || {}).name + '\'s chore.' };
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    var ticks = readTicks_();
+    ticks[today] = ticks[today] || {};
+    if (p.act === 'tick') ticks[today][chore.id] = { by: person.id, at: now.getTime() };
+    else delete ticks[today][chore.id];
+    // keep the last 9 days: enough for this week's points
+    var cutoff = Utilities.formatDate(new Date(now.getTime() - 9 * 864e5), CONFIG.TIMEZONE, 'yyyy-MM-dd');
+    Object.keys(ticks).forEach(function (d) { if (d < cutoff) delete ticks[d]; });
+    setProp_('CHORE_TICKS', JSON.stringify(ticks));
+  } finally { lock.releaseLock(); }
+  logChore_(person.id, chore.id, p.act === 'tick' ? 'ticked' : 'unticked');
+  return { ok: true, chores: choresPayload_(now) };
+}
+
+function logChore_(who, chore, act) {
+  try {
+    var log = JSON.parse(prop_('CHORE_LOG') || '[]');
+    log.push({ at: Date.now(), who: who, chore: chore, act: act });
+    setProp_('CHORE_LOG', JSON.stringify(log.slice(-80)));
+  } catch (e) { /* the log is a nice-to-have */ }
+}
+
+/** For the parents' page: passwords, this week's grid with ticks, and the recent log. */
+function getChoresAdmin(key) {
+  if (key !== prop_('BOARD_KEY')) throw new Error('Not allowed');
+  if (!CHORES) return { setUp: false };
+  var today = fmt_(new Date(), 'yyyy-MM-dd'), monday = mondayOf_(today), ticks = readTicks_(), days = [];
+  for (var i = 0; i < 7; i++) {
+    var d = Utilities.formatDate(new Date(parseDate_(monday).getTime() + i * 864e5), 'UTC', 'yyyy-MM-dd');
+    days.push({ date: d, chores: choresOn_(d).map(function (c) {
+      var t = ticks[d] && ticks[d][c.id];
+      return { id: c.id, title: c.title, who: c.who, done: !!(t && t.by === c.who) };
+    }) });
+  }
+  var byDate = {};
+  days.forEach(function (x) { if (x.date <= today) byDate[x.date] = x.chores; });
+  return {
+    setUp: true, today: today, days: days, week: weekScores_(byDate, ticks),
+    people: CHORES.people.map(function (p) { return { id: p.id, name: p.name, color: p.color, kid: !!p.kid, password: p.password }; }),
+    log: JSON.parse(prop_('CHORE_LOG') || '[]').slice(-40).reverse()
+  };
 }
 
 // ---------------------------------------------------------------- countdowns

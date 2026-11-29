@@ -17,6 +17,10 @@ var PEOPLE = {
   birthday: { name: 'Birthdays', color: '#A8326E', tint: '#F6DCE8', icon: 'cake' }
 };
 
+// Chore chart: who does what on which day. null = no chores section.
+// Real names and emoji passwords belong in Private.gs (git-ignored); see docs/modules.md#chores.
+var CHORES = null;
+
 var CONFIG = {
   TIMEZONE: 'America/Toronto',   // also set "timeZone" in appsscript.json to the same
   MAPS_REGION: 'ca',             // Google Maps region for the commute
@@ -30,7 +34,8 @@ var CONFIG = {
     notices: true,   // notes from Todoist or Google Tasks
     dinners: true,   // dinners from the meal tracker (Supabase), or Todoist
     birthdays: true, // birthdays & anniversaries for the next two weeks
-    countdowns: true // "looking forward to" countdowns, set on the countdowns page (?page=countdowns)
+    countdowns: true, // "looking forward to" countdowns, set on the countdowns page (?page=countdowns)
+    chores: true     // tap-to-tick chore chart (needs CHORES, best set in Private.gs; see docs/modules.md)
   },
 
   // ---- Calendars. The owner's default calendar is always included.

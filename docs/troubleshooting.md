@@ -24,7 +24,7 @@ Run **testCalendars**. It lists every calendar your account can see.
 - *Events missing from Today:* finished timed events drop off the Today list automatically, so check with something still to come.
 
 **Gas price section is missing**
-It hides itself when Gas Wizard can't be read. Run **testEverything** and look for `gas` under `errors`. "no Regular prices found" means the page layout changed and `parseGasWizard_` in Code.gs needs updating; check that `GAS_CITY` matches the city in the gaswizard.ca page address.
+Gas Wizard redesigned its city pages in late November 2026. The board reads the new "latest prediction" panel, and falls back to the old day-by-day list. It hides itself when Gas Wizard can't be read. Run **testEverything** and look for `gas` under `errors`. "no Regular prices found" means the page layout changed and `parseGasWizard_` in Code.gs needs updating; check that `GAS_CITY` matches the city in the gaswizard.ca page address.
 
 **Something's not showing at all**
 Run **testEverything** in the editor. Each section's problem is listed under `errors`. There are also **testCalendars**, **testBirthdays**, **testNotes** and **testCommuteAlert** for individual sections.

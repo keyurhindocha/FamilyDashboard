@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:wght@400;500;600&display=swap">
 <style>
-  html, body { margin: 0; height: 100%; background: #1C1A2E; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #1C1A2E; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
   body { font-family: 'EB Garamond', Georgia, serif; color: #F3E9D2; -webkit-font-smoothing: antialiased; }
   .cz { font-family: Cinzel, Georgia, serif; }
   #stage { width: 1280px; height: 800px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
@@ -34,6 +34,35 @@
   .wk .dn { margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px; font-style: italic; font-size: 17px; color: #6B5636; padding-left: 12px; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wk .num { font-family: Cinzel, serif; font-size: 22px; font-weight: 700; }
   .hidden { display: none !important; }
+  /* chores: margins rather than flex "gap" so old iPad Safari lays it out without help */
+  #choresBar .who { display: inline-block; margin-right: 22px; white-space: nowrap; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 999px; margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 0 1.5px rgba(243,233,210,.6); }
+  #choresScreen { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; box-sizing: border-box; padding: 22px 28px;
+                  background: #1C1A2E; display: flex; flex-direction: column; }
+  .chcols { display: flex; flex: 1; min-height: 0; margin: 14px -7px 0; }
+  .chcol { flex: 1; min-width: 0; margin: 0 7px; display: flex; flex-direction: column; border: 1px solid #4A4466; border-radius: 16px; padding: 12px; }
+  .chhead { display: flex; align-items: center; padding: 6px 6px 10px; border-bottom: 1px solid #4A4466; }
+  .chav { width: 46px; height: 46px; border-radius: 999px; flex: none; display: flex; align-items: center; justify-content: center;
+          font-family: Cinzel, serif; font-size: 22px; font-weight: 700; color: #fff; margin-right: 12px;
+          box-shadow: 0 0 0 2px rgba(243,233,210,.55); }
+  .chname { font-family: Cinzel, serif; font-size: 22px; line-height: 1.1; }
+  .chsub { font-size: 15px; color: #A9A2C6; }
+  .chlist { flex: 1; min-height: 0; overflow: hidden; }
+  .chrow { display: flex; align-items: center; margin-top: 9px; padding: 11px 12px; border-radius: 12px; }
+  .chrow .ck { width: 30px; height: 30px; flex: none; border-radius: 999px; border: 2px solid; margin-right: 12px; display: flex;
+               align-items: center; justify-content: center; font-size: 19px; font-weight: 700; color: #fff; }
+  .chrow .tt { font-size: 19px; line-height: 1.15; flex: 1; min-width: 0; }
+  .chrow.done .tt { text-decoration: line-through; opacity: .6; }
+  .chbtn { font-family: 'EB Garamond', Georgia, serif; font-size: 19px; padding: 9px 20px; border-radius: 10px; border: 1px solid #4A4466;
+           background: transparent; color: #F3E9D2; cursor: pointer; }
+  #keypad { position: absolute; top: 0; left: 0; width: 1280px; height: 800px; background: rgba(10,9,20,.78); }
+  #keypad .kp { position: absolute; left: 50%; top: 50%; width: 420px; margin-left: -210px; margin-top: -270px; background: #24213A;
+                border: 1px solid #4A4466; border-radius: 20px; padding: 22px; box-sizing: border-box; text-align: center; }
+  #keypad .keys { margin: 14px -6px 0; overflow: hidden; }
+  #keypad .key { float: left; width: 33.333%; padding: 6px; box-sizing: border-box; }
+  #keypad .key span { display: block; height: 96px; line-height: 96px; font-size: 52px; border-radius: 16px; background: #15132A; border: 1px solid #4A4466; }
+  #keypad .pips span { display: inline-block; width: 16px; height: 16px; border-radius: 999px; border: 2px solid #C9B37E; margin: 0 6px; }
+  #keypad .pips span.on { background: #C9B37E; }
   .cd { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 10px 8px 9px; border-radius: 12px; text-align: center; }
   .cd .e { font-size: 30px; line-height: 1.1; }
   .cd .n { font-family: Cinzel, serif; font-size: 30px; font-weight: 700; line-height: 1.05; margin-top: 2px; }
@@ -83,6 +112,7 @@
           <span id="notices" style="margin-left: auto; color: #5C4A33; text-align: right"></span>
         </div>
       </div>
+      <div id="choresBar"></div>
       <div id="gas" class="box" style="padding: 14px 18px; border-radius: 14px"></div>
     </section>
   </div>
@@ -99,6 +129,8 @@
   </div>
 
   <div id="peekNote" class="hidden"></div>
+  <div id="choresScreen" class="hidden"></div>
+  <div id="keypad" class="hidden"></div>
 </div>
 
 <script>
@@ -191,6 +223,8 @@ function minutesOfDay(ms) { var p = parts(ms); return p.h * 60 + p.m; }
 
 // ------------------------------------------------------------ state
 var DATA = null, BATTERY = '';
+// Chores screen state (see the chores section below).
+var CH = { open: false, unlocked: {}, typing: null, typed: '', pending: null, msg: '', busy: false, lastTouch: 0 };
 
 function weatherIcon(w) {
   var c = w.code;
@@ -233,6 +267,7 @@ function render() {
   $('day').className = night ? 'hidden' : '';
   $('night').className = night ? '' : 'hidden';
   var p = parts(now);
+  renderChoresScreen();
   if (night) { renderNight(now, p); fixGaps(); return; }
 
   $('date').textContent = (p.weekday + ' · ' + p.day + ' ' + p.month).toUpperCase();
@@ -262,6 +297,7 @@ function render() {
   renderF1(now);
   renderWeek(now);
   renderGas();
+  renderChoresBar();
   parchBg();
   fixGaps();
 }
@@ -537,7 +573,7 @@ var STAGE_H = 800;
 function fit() {
   var w = window.innerWidth, h = window.innerHeight;
   STAGE_H = w / h < 1.45 ? 960 : 800;
-  ['stage', 'day', 'night'].forEach(function (id) { $(id).style.height = STAGE_H + 'px'; });
+  ['stage', 'day', 'night', 'choresScreen', 'keypad'].forEach(function (id) { $(id).style.height = STAGE_H + 'px'; });
   var s = Math.min(w / 1280, h / STAGE_H);
   var t = 'scale(' + s + ')';
   $('stage').style.webkitTransform = t; $('stage').style.transform = t;
@@ -645,7 +681,8 @@ function setPeek(on) {
   }, 1000);
   render();
 }
-function onTap() {
+function onTap(ev) {
+  if (chTarget(ev && ev.target) || CH.open) return;   // chores taps are handled below
   var t = Date.now();
   if (t - lastTap < 600) return;   // a touch also fires a click; count it once
   lastTap = t;
@@ -655,6 +692,186 @@ function onTap() {
 }
 $('stage').addEventListener('touchend', onTap);
 $('stage').addEventListener('click', onTap);
+
+// ------------------------------------------------------------ chores
+// Tap the chores bar to open the chores screen. Each person taps their name and their
+// 3 secret emoji, then their column stays unlocked for a minute to tick today's chores.
+var UNLOCK_MS = 60000, CHORES_IDLE_MS = 90000;
+
+function chTarget(el) {
+  while (el && el !== document) {
+    if (el.getAttribute && el.getAttribute('data-ch')) return el;
+    el = el.parentNode;
+  }
+  return null;
+}
+function chPerson(id) {
+  var list = (DATA && DATA.chores && DATA.chores.people) || [];
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return { id: id, name: id, color: '#7A5C12', tint: '#EFE4C6' };
+}
+function chToday(who) {
+  return ((DATA && DATA.chores && DATA.chores.items) || []).filter(function (c) { return c.who === who; });
+}
+function chPeopleToday() {
+  var c = DATA && DATA.chores;
+  if (!c) return [];
+  return c.people.filter(function (p) { return chToday(p.id).length; })
+    .sort(function (a, b) { return (b.kid ? 1 : 0) - (a.kid ? 1 : 0); });
+}
+function chLeaders() {
+  var c = DATA && DATA.chores;
+  if (!c) return [];
+  return c.people.filter(function (p) { return p.kid; }).map(function (p) {
+    return { p: p, pts: (c.week[p.id] || {}).done || 0 };
+  }).sort(function (a, b) { return b.pts - a.pts; });
+}
+function chMedals() {
+  var medals = ['🥇', '🥈', '🥉'];
+  return chLeaders().map(function (l, i) { return medals[i] + ' ' + esc(l.p.name) + ' ' + l.pts; }).join(' &nbsp; ');
+}
+
+function renderChoresBar() {
+  var el = $('choresBar'), people = chPeopleToday(), medals = {};
+  chLeaders().forEach(function (l, i) { medals[l.p.id] = ['🥇', '🥈', '🥉'][i]; });   // kids show their weekly rank
+  if (!DATA.chores || !people.length) { el.innerHTML = ''; el.className = ''; return; }
+  el.className = 'box';
+  el.setAttribute('data-ch', 'open');
+  el.style.cssText = 'padding: 12px 18px; border-radius: 14px; cursor: pointer';
+  el.innerHTML = '<div class="row"><span class="cz" style="font-size: 12px; letter-spacing: .2em; color: #C9B37E; margin-right: 18px">CHORES</span>' +
+    '<span class="grow" style="font-size: 17px; white-space: nowrap; overflow: hidden">' + people.map(function (p) {
+      var list = chToday(p.id), done = list.filter(function (c) { return c.done; }).length;
+      var medal = medals[p.id] ? medals[p.id] + ' ' : '<span class="dot" style="background: ' + p.color + '"></span>';
+      return '<span class="who">' + medal + esc(p.name) + ' ' +
+        (done === list.length ? '<span style="color: #9FD3A8">✓ all done</span>' : '<span class="muted">' + done + '/' + list.length + '</span>') + '</span>';
+    }).join('') + '</span>' +
+    '<span style="font-size: 16px; color: #C9B37E; white-space: nowrap; margin-left: 12px">Tap to tick ›</span></div>';
+}
+
+function renderChoresScreen() {
+  var el = $('choresScreen');
+  if (!CH.open || !DATA || !DATA.chores) { el.className = 'hidden'; $('keypad').className = 'hidden'; return; }
+  el.className = '';
+  var now = Date.now(), p = parts(now);
+  var cols = chPeopleToday().map(function (person) {
+    var list = chToday(person.id), done = list.filter(function (c) { return c.done; }).length;
+    var u = CH.unlocked[person.id], open = u && u.until > now;
+    var wk = DATA.chores.week[person.id] || { done: 0, assigned: 0 };
+    var status = open ? 'Unlocked · ' + Math.ceil((u.until - now) / 1000) + 's' : '🔒 Tap your name';
+    return '<div class="chcol" style="' + (open ? 'border-color: ' + person.color + '; box-shadow: 0 0 0 2px ' + person.color + ' inset' : '') + '">' +
+      '<div class="chhead" data-ch="who" data-who="' + esc(person.id) + '" style="cursor: pointer">' +
+        '<span class="chav" style="background: ' + person.color + '">' + esc(person.name.charAt(0)) + '</span>' +
+        '<div class="grow"><div class="chname">' + esc(person.name) + '</div>' +
+        '<div class="chsub">' + done + ' of ' + list.length + ' today · ' + wk.done + ' pts this week</div>' +
+        '<div class="chsub" style="color: ' + (open ? '#9FD3A8' : '#C9B37E') + '">' + status + '</div></div></div>' +
+      '<div class="chlist">' + list.map(function (c) {
+        return '<div class="chrow parch' + (c.done ? ' done' : '') + '" data-ch="chore" data-who="' + esc(person.id) + '" data-chore="' + esc(c.id) + '">' +
+          '<span class="ck" style="border-color: ' + person.color + (c.done ? '; background: ' + person.color : '') + '">' + (c.done ? '✓' : '') + '</span>' +
+          '<span class="tt">' + esc(c.title) + '</span></div>';
+      }).join('') + '</div></div>';
+  }).join('');
+  el.innerHTML = '<div class="row" style="justify-content: space-between">' +
+      '<div><div class="label">TODAY\'S CHORES</div><div class="cz" style="font-size: 24px; margin-top: 4px">' + esc(p.weekday + ' · ' + p.day + ' ' + p.month) + '</div></div>' +
+      '<div style="text-align: right"><div class="label">THIS WEEK</div><div style="font-size: 20px; margin-top: 4px">' + chMedals() + '</div></div>' +
+      '<button class="chbtn" data-ch="close" style="margin-left: 24px">Done ✕</button></div>' +
+    (CH.msg ? '<div style="margin-top: 10px; font-size: 18px; color: #E8907F">' + esc(CH.msg) + '</div>' : '') +
+    '<div class="chcols">' + cols + '</div>';
+  renderKeypad();
+}
+
+function renderKeypad() {
+  var el = $('keypad');
+  if (!CH.typing) { el.className = 'hidden'; return; }
+  var person = chPerson(CH.typing), keys = DATA.chores.keypad || [];
+  el.className = '';
+  el.innerHTML = '<div class="kp" data-ch="kp">' +
+    '<div class="chav" style="background: ' + person.color + '; margin: 0 auto 10px">' + esc(person.name.charAt(0)) + '</div>' +
+    '<div class="cz" style="font-size: 20px">' + esc(person.name) + ', tap your 3 secret emoji</div>' +
+    '<div class="pips" style="margin-top: 14px">' + [0, 1, 2].map(function (i) { return '<span class="' + (i < CH.typed.length ? 'on' : '') + '"></span>'; }).join('') + '</div>' +
+    '<div style="min-height: 24px; margin-top: 8px; color: #E8907F; font-size: 17px">' + esc(CH.kpMsg || '') + '</div>' +
+    '<div class="keys">' + keys.map(function (k, i) {
+      return '<div class="key" data-ch="key" data-k="' + i + '"><span>' + k + '</span></div>';
+    }).join('') + '</div>' +
+    '<button class="chbtn" data-ch="cancel" style="margin-top: 14px">Cancel</button></div>';
+}
+
+function choreApi(params, cb) {
+  if (window.CHORE_API_STUB) return window.CHORE_API_STUB(params, cb);
+  if (window.google && google.script && google.script.run) {
+    return google.script.run.withSuccessHandler(cb)
+      .withFailureHandler(function (e) { cb({ ok: false, message: (e && e.message) || 'Something went wrong' }); })
+      .choreAction(BOARD_KEY, params);
+  }
+  var q = '?api=1&k=' + encodeURIComponent(BOARD_KEY);
+  for (var k in params) if (params[k] != null) q += '&' + k + '=' + encodeURIComponent(params[k]);
+  var x = new XMLHttpRequest();
+  x.open('GET', API_URL + q);
+  x.onload = function () { var r; try { r = JSON.parse(x.responseText); } catch (e) { r = { ok: false, message: 'Something went wrong' }; } cb(r.error ? { ok: false, message: r.error } : r); };
+  x.onerror = function () { cb({ ok: false, message: 'No connection. Try again.' }); };
+  x.send();
+}
+
+function chOpen() { CH.open = true; CH.msg = ''; CH.lastTouch = Date.now(); render(); }
+function chClose() { CH.open = false; CH.unlocked = {}; CH.typing = null; CH.typed = ''; CH.pending = null; render(); }
+function chToggle(who, choreId) {
+  var u = CH.unlocked[who];
+  var item = chToday(who).filter(function (c) { return c.id === choreId; })[0];
+  if (!item || CH.busy) return;
+  var act = item.done ? 'untick' : 'tick';
+  item.done = !item.done; CH.busy = true; CH.msg = ''; renderChoresScreen();
+  u.until = Date.now() + UNLOCK_MS;
+  choreApi({ act: act, who: who, pw: u.pw, chore: choreId }, function (r) {
+    CH.busy = false;
+    if (r && r.ok && r.chores) DATA.chores = r.chores;
+    else { item.done = !item.done; CH.msg = (r && r.message) || 'That didn\'t save. Try again.'; }
+    render();
+  });
+}
+function chKey(i) {
+  if (CH.busy) return;
+  CH.typed += String(i); CH.kpMsg = '';
+  if (CH.typed.length < 3) { renderKeypad(); return; }
+  var who = CH.typing, pw = CH.typed;
+  CH.busy = true; renderKeypad();
+  choreApi({ act: 'check', who: who, pw: pw }, function (r) {
+    CH.busy = false;
+    if (r && r.ok) {
+      CH.unlocked[who] = { pw: pw, until: Date.now() + UNLOCK_MS };
+      CH.typing = null; CH.typed = '';
+      var pend = CH.pending; CH.pending = null;
+      if (pend) chToggle(who, pend); else renderChoresScreen();
+    } else {
+      CH.typed = ''; CH.kpMsg = (r && r.message) || 'Not quite. Try again.';
+      renderKeypad();
+    }
+  });
+}
+$('stage').addEventListener('click', function (ev) {
+  var t = chTarget(ev.target);
+  if (!t) return;
+  CH.lastTouch = Date.now();
+  var kind = t.getAttribute('data-ch'), who = t.getAttribute('data-who');
+  if (kind === 'open') chOpen();
+  else if (kind === 'close') chClose();
+  else if (kind === 'cancel') { CH.typing = null; CH.typed = ''; CH.pending = null; renderKeypad(); }
+  else if (kind === 'key') chKey(t.getAttribute('data-k'));
+  else if (kind === 'who' || kind === 'chore') {
+    var u = CH.unlocked[who];
+    if (u && u.until > Date.now()) {
+      if (kind === 'chore') chToggle(who, t.getAttribute('data-chore'));
+    } else {
+      CH.typing = who; CH.typed = ''; CH.kpMsg = '';
+      CH.pending = kind === 'chore' ? t.getAttribute('data-chore') : null;
+      renderKeypad();
+    }
+  }
+});
+// Count down unlocks, and close the chores screen after a minute and a half of no taps.
+setInterval(function () {
+  if (!CH.open) return;
+  if (Date.now() - CH.lastTouch > CHORES_IDLE_MS && !CH.typing) { chClose(); return; }
+  if (!CH.typing) renderChoresScreen();
+}, 1000);
 setInterval(load, REFRESH_MS);
 // Reload the whole page once a night to clear memory on the old tablet.
 setInterval(function () { var m = minutesOfDay(Date.now()); if (m === 4 * 60) location.reload(); }, 60000);
